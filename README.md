@@ -31,6 +31,9 @@ The footprint comes from, in this order:
    the points are projected, and their concave hull is taken;
 2. the `boundary` of the input message (a GeoJSON polygon in longitudes and latitudes), with its
    corners joined by great circles.
+3. the outline of the grid of the data, for geocoded products that are on a map projected grid
+   (TerraSAR-X or PAZ GEC products for example). The data does not usually fill its grid, so this
+   footprint can be larger than the data.
 
 When neither is available, a warning is logged and the message is published without a footprint.
 
@@ -74,10 +77,11 @@ input scene.
 ## Using the functions directly
 
 ```python
-from trollflow2_footprint import footprint_from_points, footprint_from_boundary
+from trollflow2_footprint import footprint_from_boundary, footprint_from_extent, footprint_from_points
 
 footprint = footprint_from_points(lons, lats, crs="EPSG:3575")
 footprint = footprint_from_boundary(geojson_polygon, crs="EPSG:3575")
+footprint = footprint_from_extent((minx, miny, maxx, maxy), "EPSG:32634", crs="EPSG:3575")
 ```
 
 ## Development

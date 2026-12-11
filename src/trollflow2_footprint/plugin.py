@@ -6,6 +6,7 @@ from trollflow2_footprint.footprint import (
     DEFAULT_HULL_RATIO,
     LONLAT,
     footprint_from_boundary,
+    footprint_from_extent,
     footprint_from_points,
 )
 
@@ -16,7 +17,8 @@ def add_footprint(job):
     """Add the footprint of the data of each area to the metadata of the messages to publish.
 
     The footprint is computed from the ground control points of the data when the reader provides
-    them, and otherwise from the ``boundary`` of the input message. It is placed in the
+    them, otherwise from the ``boundary`` of the input message, and otherwise from the outline of
+    the grid of the data if it is on one (geocoded products). It is placed in the
     ``extra_metadata`` of the area, which the file publisher adds to the messages it sends.
 
     The plugin is to be run after the resampling and before the file publisher. It is configured
@@ -41,7 +43,9 @@ def add_footprint(job):
         if footprint is None:
             footprint = _footprint_of_input(job.get("input_mda", {}), crs)
         if footprint is None:
-            logger.warning("Cannot compute a footprint for area %s: no ground control points in the data "
+            footprint = _footprint_of_grid(scenes[area], crs)
+        if footprint is None:
+            logger.warning("Cannot compute a footprint for area %s: no ground control points or grid in the data "
                            "and no boundary in the input message.", area)
             continue
         extra_metadata = {**product_list.get("extra_metadata", {}), **area_config.get("extra_metadata", {})}
@@ -58,6 +62,17 @@ def _footprint_of_scene(scene, crs, hull_ratio):
         if points is not None:
             xs, ys, points_crs = points
             return footprint_from_points(xs, ys, crs=crs, hull_ratio=hull_ratio, points_crs=points_crs)
+    return None
+
+
+def _footprint_of_grid(scene, crs):
+    """Compute the footprint from the outline of the grid of the first dataset being on one."""
+    for key in scene.keys():
+        area = getattr(scene[key], "attrs", {}).get("area")
+        extent = getattr(area, "area_extent", None)
+        grid_crs = getattr(area, "crs", None)
+        if extent is not None and grid_crs is not None:
+            return footprint_from_extent(extent, grid_crs, crs=crs)
     return None
 
 

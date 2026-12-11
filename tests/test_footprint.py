@@ -131,3 +131,26 @@ def test_footprint_of_a_boundary_follows_great_circles_between_its_corners():
     (mid_lon, mid_lat), = Geod(ellps="WGS84").npts(-60.0, 70.0, 80.0, 70.0, 1)
     middle = shapely.Point(Transformer.from_crs("EPSG:4326", "EPSG:3575", always_xy=True).transform(mid_lon, mid_lat))
     assert shape_of(footprint).exterior.distance(middle) < 2000.0
+
+
+UTM_34N_EXTENT = (400_000.0, 7_200_000.0, 550_000.0, 7_300_000.0)
+
+
+def test_footprint_of_an_extent_is_its_outline_in_the_requested_crs():
+    from trollflow2_footprint.footprint import footprint_from_extent
+    footprint = footprint_from_extent(UTM_34N_EXTENT, "EPSG:32634", crs="EPSG:3575")
+    to_3575 = Transformer.from_crs("EPSG:32634", "EPSG:3575", always_xy=True)
+    minx, miny, maxx, maxy = UTM_34N_EXTENT
+    corners = [to_3575.transform(x, y) for x, y in [(minx, miny), (minx, maxy), (maxx, maxy), (maxx, miny)]]
+    shape = shape_of(footprint)
+    assert footprint["crs"] == "EPSG:3575"
+    assert shape.symmetric_difference(shapely.Polygon(corners)).area < 0.01 * shape.area
+    assert all(shape.distance(shapely.Point(corner)) < 1.0 for corner in corners)
+
+
+def test_footprint_of_an_extent_follows_edges_curved_by_the_projection():
+    """The parallels bounding a longitude/latitude extent are arcs in a polar projection."""
+    from trollflow2_footprint.footprint import footprint_from_extent
+    footprint = footprint_from_extent((0.0, 70.0, 30.0, 80.0), "EPSG:4326", crs="EPSG:3575")
+    just_north_of_70n_at_15e = shapely.Point(192_500, -2_175_000)
+    assert shape_of(footprint).contains(just_north_of_70n_at_15e)

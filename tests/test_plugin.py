@@ -165,3 +165,25 @@ def test_published_message_contains_the_footprint(tie_points):
     assert message["productname"] == "sar-ice-log"
     assert message["boundary"] == RS2_BOUNDARY
     assert message["uri"] == "/data/20261209_161417-sar-ice-log.tif"
+
+
+def dataset_on_a_grid(extent=(400_000.0, 7_200_000.0, 550_000.0, 7_300_000.0), crs="EPSG:32634"):
+    """Dataset on a map projected grid, as the readers of geocoded products provide: no tie points."""
+    from pyresample.geometry import AreaDefinition
+    area = AreaDefinition("gec", "Geocoded product", "", CRS.from_user_input(crs), 1500, 1000, extent)
+    return SimpleNamespace(attrs={"area": area})
+
+
+def test_outline_of_the_grid_is_used_for_geocoded_data():
+    from trollflow2_footprint.footprint import footprint_from_extent
+    job = make_job({"sar-hh": dataset_on_a_grid()})
+    add_footprint(job)
+    assert footprint_of(job) == footprint_from_extent(
+        (400_000.0, 7_200_000.0, 550_000.0, 7_300_000.0), "EPSG:32634", crs="EPSG:3575")
+
+
+def test_boundary_of_the_input_message_is_preferred_to_the_outline_of_the_grid():
+    """Geocoded data does not fill its grid: the boundary, when known, is closer to the data."""
+    job = make_job({"sar-hh": dataset_on_a_grid()}, input_mda={"boundary": RS2_BOUNDARY})
+    add_footprint(job)
+    assert footprint_of(job) == footprint_from_boundary(RS2_BOUNDARY, crs="EPSG:3575")
