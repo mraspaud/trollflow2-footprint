@@ -1,0 +1,42 @@
+[project]
+name = "trollflow2-footprint"
+description = "A trollflow2 plugin adding the projected footprint of the data to the published messages"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy",
+    "pyproj>=3.4",
+    "shapely>=2.0",
+]
+dynamic = ["version"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff",
+    "trollflow2",
+]
+
+[build-system]
+requires = ["hatchling", "hatch-vcs"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/trollflow2_footprint"]
+
+[tool.hatch.version]
+source = "vcs"
+fallback-version = "0.0.0"
+
+[tool.hatch.build.hooks.vcs]
+version-file = "src/trollflow2_footprint/version.py"
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["A", "B", "D", "E", "W", "F", "I", "N", "PT", "S", "TID", "C90", "Q", "T10", "T20"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "D103"]
