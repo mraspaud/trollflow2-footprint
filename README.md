@@ -27,8 +27,11 @@ Each published message gets a `footprint` block:
 
 The footprint comes from, in this order:
 
-1. the ground control points of the data, when the satpy reader provides them (the SAR readers do):
-   the points are projected, and their concave hull is taken;
+1. the ground control points of the data, when the satpy reader provides them (the SAR readers do).
+   The points form a grid over the image: the footprint is the outline of that grid, the points of
+   its first and last rows and columns joined in order. It follows skewed and curved edges exactly
+   and leaves no part of the data out. Should the points not form a full grid, their convex hull
+   is taken;
 2. the `boundary` of the input message (a GeoJSON polygon in longitudes and latitudes), with its
    corners joined by great circles.
 
@@ -46,9 +49,9 @@ Add the plugin to the workers, after `resample` and before the `FilePublisher`:
 
 ```yaml
 product_list:
-  footprint:            # optional, these are the defaults
-    crs: EPSG:3575
-    hull_ratio: 0.95    # 1 is the convex hull, lower values follow the points more closely
+  footprint:            # optional
+    crs: EPSG:3575      # the default
+    # hull_ratio: 0.95  # not set by default, see below
   areas:
     null:
       areaname: satproj
@@ -67,6 +70,12 @@ workers:
 The footprint is stored in the `extra_metadata` of each area, which the file publisher copies into
 the messages. Any `extra_metadata` you already have is kept.
 
+With a `hull_ratio`, the footprint of ground control points is their hull of that ratio instead of
+the outline of their grid: 1 is the convex hull, lower values give a concave hull that follows the
+points more closely. Leave it out unless you need it: a concave hull can cut into the data (it left
+out 12% of a Sentinel-1 scene at 0.95), and the files are then not found where the footprint is
+missing.
+
 The footprint describes the scene the files of an area are written from. It is only right for data
 that is not resampled: for an area the data is resampled to, it would still be the footprint of the
 input scene.
@@ -74,9 +83,10 @@ input scene.
 ## Using the functions directly
 
 ```python
-from trollflow2_footprint import footprint_from_points, footprint_from_boundary
+from trollflow2_footprint import footprint_from_grid, footprint_from_points, footprint_from_boundary
 
-footprint = footprint_from_points(lons, lats, crs="EPSG:3575")
+footprint = footprint_from_grid(rows, cols, lons, lats, crs="EPSG:3575")  # None if the points are no grid
+footprint = footprint_from_points(lons, lats, crs="EPSG:3575")            # convex hull by default
 footprint = footprint_from_boundary(geojson_polygon, crs="EPSG:3575")
 ```
 

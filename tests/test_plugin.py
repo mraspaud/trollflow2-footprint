@@ -7,9 +7,9 @@ import shapely
 from pyproj import CRS, Transformer
 
 from trollflow2_footprint import add_footprint
-from trollflow2_footprint.footprint import footprint_from_boundary, footprint_from_points
+from trollflow2_footprint.footprint import footprint_from_boundary, footprint_from_grid, footprint_from_points
 
-from .test_footprint import NEAR_SVALBARD, RS2_BOUNDARY, swath
+from .test_footprint import NEAR_SVALBARD, RS2_BOUNDARY, bowed_swath, swath
 
 
 def dataset_with_gcps(lons, lats, crs=None):
@@ -165,3 +165,71 @@ def test_published_message_contains_the_footprint(tie_points):
     assert message["productname"] == "sar-ice-log"
     assert message["boundary"] == RS2_BOUNDARY
     assert message["uri"] == "/data/20261209_161417-sar-ice-log.tif"
+
+
+def dataset_with_grid_gcps(rows, cols, lons, lats):
+    """Fake dataset as the SAR readers of satpy provide: each tie point knows its row and column in the image."""
+    gcps = [SimpleNamespace(row=row, col=col, x=lon, y=lat, z=0.0)
+            for row, col, lon, lat in zip(rows, cols, lons, lats, strict=True)]
+    coordinates = SimpleNamespace(attrs={"gcps": gcps})
+    return SimpleNamespace(attrs={"area": SimpleNamespace(lons=coordinates, lats=coordinates, attrs={})})
+
+
+def dataset_with_geojson_grid_gcps(rows, cols, lons, lats):
+    """Fake dataset with the tie points on the area as GeoJSON, their row and column in the properties."""
+    features = [{"type": "Feature", "properties": {"row": row, "col": col},
+                 "geometry": {"type": "Point", "coordinates": [lon, lat, 0.0]}}
+                for row, col, lon, lat in zip(rows, cols, lons, lats, strict=True)]
+    coordinates = SimpleNamespace(attrs={})
+    area = SimpleNamespace(lons=coordinates, lats=coordinates,
+                           attrs={"gcps": {"type": "FeatureCollection", "features": features}})
+    return SimpleNamespace(attrs={"area": area})
+
+
+@pytest.fixture
+def grid_tie_points():
+    _, rows, cols, lons, lats = bowed_swath()
+    return rows, cols, lons, lats
+
+
+@pytest.mark.parametrize("dataset_of", [dataset_with_grid_gcps, dataset_with_geojson_grid_gcps])
+def test_footprint_of_tie_points_on_a_grid_is_the_outline_of_the_grid(grid_tie_points, dataset_of):
+    job = make_job({"sar-ice-log": dataset_of(*grid_tie_points)})
+    add_footprint(job)
+    assert footprint_of(job) == footprint_from_grid(*grid_tie_points, crs="EPSG:3575")
+
+
+def test_outline_of_the_grid_is_in_the_configured_crs(grid_tie_points):
+    job = make_job({"sar-ice-log": dataset_with_grid_gcps(*grid_tie_points)}, settings={"crs": "EPSG:3413"})
+    add_footprint(job)
+    assert footprint_of(job) == footprint_from_grid(*grid_tie_points, crs="EPSG:3413")
+
+
+def test_tie_points_of_a_grid_are_read_in_their_own_crs(grid_tie_points):
+    rows, cols, lons, lats = grid_tie_points
+    xs, ys = Transformer.from_crs("EPSG:4326", "EPSG:32633", always_xy=True).transform(lons, lats)
+    dataset = dataset_with_grid_gcps(rows, cols, xs, ys)
+    dataset.attrs["area"].lons.attrs["crs"] = CRS.from_epsg(32633)
+    job = make_job({"sar-ice-log": dataset})
+    add_footprint(job)
+    expected = shapely.from_wkt(footprint_from_grid(*grid_tie_points, crs="EPSG:3575")["geometry"])
+    shape = shapely.from_wkt(footprint_of(job)["geometry"])
+    assert shape.symmetric_difference(expected).area < 0.001 * expected.area
+
+
+def test_a_hull_ratio_asks_for_the_hull_of_the_tie_points_even_on_a_grid(grid_tie_points):
+    _, _, lons, lats = grid_tie_points
+    job = make_job({"sar-ice-log": dataset_with_grid_gcps(*grid_tie_points)}, settings={"hull_ratio": 0.5})
+    add_footprint(job)
+    assert footprint_of(job) == footprint_from_points(lons, lats, crs="EPSG:3575", hull_ratio=0.5)
+
+
+def test_tie_points_that_are_not_on_a_grid_get_their_convex_hull(grid_tie_points):
+    """A footprint larger than the data only costs looking in vain, a smaller one hides data."""
+    _, _, lons, lats = grid_tie_points
+    job = make_job({"sar-ice-log": dataset_with_gcps(lons, lats)})
+    add_footprint(job)
+    xs, ys = Transformer.from_crs("EPSG:4326", "EPSG:3575", always_xy=True).transform(lons, lats)
+    hull = shapely.MultiPoint(list(zip(xs, ys, strict=True))).convex_hull
+    shape = shapely.from_wkt(footprint_of(job)["geometry"])
+    assert shape.symmetric_difference(hull).area < 0.001 * hull.area
